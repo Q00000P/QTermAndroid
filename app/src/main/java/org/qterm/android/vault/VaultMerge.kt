@@ -36,7 +36,7 @@ object VaultMerge {
      * «Ноды 3x-ui» и каскады (xui.*), хабы QDash (qdash.*), список ключей API (qkeys.*).
      */
     fun isLwwSecret(k: String): Boolean =
-        k.startsWith("xui.") || k.startsWith("qdash.") || k.startsWith("qkeys.")
+        k.startsWith("xui.") || k.startsWith("qdash.") || k.startsWith("qkeys.") || NodeSort.isLww(k)
 
     /**
      * Секреты: локальный приоритет + доливка; "sync.*" других платформ не берём.

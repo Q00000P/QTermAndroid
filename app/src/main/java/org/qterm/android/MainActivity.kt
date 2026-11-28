@@ -19,6 +19,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -345,15 +348,47 @@ fun HostsScreen(
         }
     }
 
-    val visible = vault.sessions
-        .filter { it.deleted != true }
-        .filter {
-            query.isBlank() ||
-                it.name.contains(query, true) ||
-                it.host.contains(query, true) ||
-                it.username.contains(query, true)
+    // сортировка нод: режим — свой на этом телефоне, ручной порядок — общий (синк, "nodes.order")
+    var sortMode by remember { mutableStateOf(NodeSort.loadMode(context)) }
+    var sortMenu by remember { mutableStateOf(false) }
+    val sortedAll = NodeSort.sort(
+        vault.sessions.filter { it.deleted != true },
+        sortMode,
+        NodeSort.decodeOrder(vault.secrets[NodeSort.SECRET_KEY]),
+    )
+    val visible = sortedAll.filter {
+        query.isBlank() ||
+            it.name.contains(query, true) ||
+            it.host.contains(query, true) ||
+            it.username.contains(query, true)
+    }
+
+    /** Ручной порядок: сдвинуть ноду (delta ±1) или в край (Int.MIN_VALUE / Int.MAX_VALUE). */
+    fun moveNode(id: String, delta: Int) {
+        val ids = sortedAll.map { it.id }.toMutableList()
+        val from = ids.indexOfFirst { it.equals(id, ignoreCase = true) }
+        if (from < 0) return
+        val to = when (delta) {
+            Int.MIN_VALUE -> 0
+            Int.MAX_VALUE -> ids.lastIndex
+            else -> (from + delta).coerceIn(0, ids.lastIndex)
         }
-        .sortedBy { it.name.lowercase() }
+        if (to == from) return
+        ids.add(to, ids.removeAt(from))
+        VaultRepo.saveNodeOrder(ids)
+    }
+
+    // новая нода — список докручивается к ней (где бы она ни встала по сортировке)
+    val listState = rememberLazyListState()
+    var scrollTo by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(scrollTo, visible.size) {
+        val id = scrollTo ?: return@LaunchedEffect
+        val i = visible.indexOfFirst { it.id.equals(id, ignoreCase = true) }
+        if (i >= 0) {
+            listState.animateScrollToItem(i + if (query.isBlank()) 1 else 0) // +1 — плитки сверху
+            scrollTo = null
+        }
+    }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
@@ -381,6 +416,33 @@ fun HostsScreen(
                             if (searchOn) Icons.Default.Close else Icons.Default.Search,
                             contentDescription = "Поиск",
                         )
+                    }
+                    Box {
+                        IconButton(onClick = { sortMenu = true }) {
+                            Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "Сортировка")
+                        }
+                        DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                            NodeSortMode.entries.forEach { m ->
+                                DropdownMenuItem(
+                                    text = { Text(m.title) },
+                                    leadingIcon = {
+                                        if (m == sortMode) Icon(Icons.Default.Check, contentDescription = null)
+                                    },
+                                    onClick = {
+                                        sortMenu = false
+                                        sortMode = m
+                                        NodeSort.saveMode(context, m)
+                                    },
+                                )
+                            }
+                            HorizontalDivider()
+                            Text(
+                                "Вручную — долгое нажатие на ноду → Выше / Ниже.\nЭтот порядок общий для телефона, мака и винды.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            )
+                        }
                     }
                     var overflow by remember { mutableStateOf(false) }
                     Box {
@@ -480,6 +542,7 @@ fun HostsScreen(
                 }
             else -> LazyColumn(
                 Modifier.fillMaxSize().padding(pad),
+                state = listState,
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -516,6 +579,23 @@ fun HostsScreen(
                 }
                 if (TermRegistry.isOpen(s.id)) {
                     SheetAction("Отключить") { menuFor = null; TermRegistry.close(s.id) }
+                }
+                if (sortMode == NodeSortMode.manual) {
+                    // ручной порядок: шторка не закрывается — можно жать несколько раз
+                    val at = sortedAll.indexOfFirst { it.id.equals(s.id, ignoreCase = true) }
+                    Text(
+                        "Порядок: ${at + 1} из ${sortedAll.size}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+                        TextButton(onClick = { moveNode(s.id, Int.MIN_VALUE) }, enabled = at > 0) { Text("В начало") }
+                        TextButton(onClick = { moveNode(s.id, -1) }, enabled = at > 0) { Text("Выше") }
+                        TextButton(onClick = { moveNode(s.id, 1) }, enabled = at < sortedAll.lastIndex) { Text("Ниже") }
+                        TextButton(onClick = { moveNode(s.id, Int.MAX_VALUE) }, enabled = at < sortedAll.lastIndex) { Text("В конец") }
+                    }
+                    HorizontalDivider()
                 }
                 SheetAction("Взять настройки TLS с хаба") { menuFor = null; pullTls(listOf(s)) }
                 if (VaultRepo.hasPassword(s.id)) {
@@ -557,6 +637,7 @@ fun HostsScreen(
             hasStoredPassword = vault.secrets.containsKey("${s.id}.password"),
             onSave = { updated, newPw ->
                 VaultRepo.upsertSession(updated, newPw)
+                if (editingIsNew) scrollTo = updated.id
                 editing = null
                 if (TermRegistry.isOpen(updated.id)) {
                     scope.launch { snackbar.showSnackbar("Параметры соединения применятся при переподключении") }

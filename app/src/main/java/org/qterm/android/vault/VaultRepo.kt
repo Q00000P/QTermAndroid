@@ -86,9 +86,15 @@ object VaultRepo {
     // ------------------------------------------------------------ ноды
 
     fun upsertSession(s: Session, newPassword: String?) = mutate { v ->
-        val stamped = s.copy(updatedAt = nowIso())
+        val now = nowIso()
+        val stamped = s.copy(updatedAt = now)
         val i = v.sessions.indexOfFirst { it.id.equals(s.id, ignoreCase = true) }
-        if (i >= 0) v.sessions[i] = stamped else v.sessions.add(stamped)
+        if (i >= 0) v.sessions[i] = stamped
+        else v.sessions.add(
+            // дата добавления — для сортировки нод, едет синком
+            if (stamped.extra.containsKey(NodeSort.CREATED_KEY)) stamped
+            else stamped.copy(extra = stamped.extra + (NodeSort.CREATED_KEY to now)),
+        )
         if (!newPassword.isNullOrEmpty()) v.secrets["${s.id}.password"] = newPassword
     }
 
@@ -356,6 +362,14 @@ object VaultRepo {
             v.secrets.remove("key:${v.sshKeys[i].id}.passphrase")
             v.sshKeys[i] = v.sshKeys[i].copy(deleted = true, updatedAt = now)
         }
+    }
+
+    /** Ручной порядок нод (секрет "nodes.order", общий для устройств, LWW). */
+    fun nodeOrder(): List<String> = NodeSort.decodeOrder(data?.secrets?.get(NodeSort.SECRET_KEY))
+
+    /** Сохранить ручной порядок нод (записи нод и их updatedAt не трогаем) — уедет синком. */
+    fun saveNodeOrder(ids: List<String>) = mutate { v ->
+        v.secrets[NodeSort.SECRET_KEY] = NodeSort.encodeOrder(ids, nowIso())
     }
 
     fun sessionsUsingKey(id: String): List<Session> =
