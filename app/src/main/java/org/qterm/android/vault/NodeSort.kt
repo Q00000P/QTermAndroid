@@ -6,11 +6,11 @@ import org.json.JSONObject
 import java.text.Collator
 
 /** Режим сортировки нод — свой на этом устройстве, в синк не идёт. */
-enum class NodeSortMode(val title: String) {
-    ip("По IP"),
-    added("По дате добавления"),
-    name("По подписи"),
-    manual("Вручную"),
+enum class NodeSortMode(val title: String, val short: String) {
+    ip("По IP", "IP"),
+    added("По дате добавления", "Дата"),
+    name("По подписи", "Подпись"),
+    manual("Вручную", "Вручную"),
 }
 
 /**
@@ -33,6 +33,14 @@ object NodeSort {
 
     fun saveMode(ctx: Context, m: NodeSortMode) {
         ctx.getSharedPreferences("hosts", Context.MODE_PRIVATE).edit().putString("nodeSortMode", m.name).apply()
+    }
+
+    /** Обратный порядок (повторное нажатие на кнопку режима) — свой на устройстве; для manual не действует. */
+    fun loadDesc(ctx: Context): Boolean =
+        ctx.getSharedPreferences("hosts", Context.MODE_PRIVATE).getBoolean("nodeSortDesc", false)
+
+    fun saveDesc(ctx: Context, d: Boolean) {
+        ctx.getSharedPreferences("hosts", Context.MODE_PRIVATE).edit().putBoolean("nodeSortDesc", d).apply()
     }
 
     // ---------------------------------------------------------------- ручной порядок
@@ -98,6 +106,11 @@ object NodeSort {
     private fun created(s: Session): String = s.extra[CREATED_KEY] ?: ""
 
     /** list — живые ноды в порядке хранения (он же — последний ключ: сортировка стабильная). */
+    fun sort(list: List<Session>, mode: NodeSortMode, manual: List<String>, desc: Boolean): List<Session> {
+        val r = sort(list, mode, manual)
+        return if (desc && mode != NodeSortMode.manual) r.reversed() else r
+    }
+
     fun sort(list: List<Session>, mode: NodeSortMode, manual: List<String>): List<Session> {
         // sortedWith стабильная — порядок хранения сохраняется при равенстве
         val byAdded = compareBy<Session> { created(it) }

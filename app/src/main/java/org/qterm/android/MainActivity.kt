@@ -20,8 +20,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -350,10 +349,28 @@ fun HostsScreen(
 
     // сортировка нод: режим — свой на этом телефоне, ручной порядок — общий (синк, "nodes.order")
     var sortMode by remember { mutableStateOf(NodeSort.loadMode(context)) }
-    var sortMenu by remember { mutableStateOf(false) }
+    var sortDesc by remember { mutableStateOf(NodeSort.loadDesc(context)) }
+    // кнопка режима: другой режим — по возрастанию, тот же — сменить направление
+    fun tapSort(m: NodeSortMode) {
+        if (m == sortMode) {
+            if (m != NodeSortMode.manual) sortDesc = !sortDesc
+        } else {
+            sortMode = m
+            sortDesc = false
+        }
+        NodeSort.saveMode(context, sortMode)
+        NodeSort.saveDesc(context, sortDesc)
+    }
     val sortedAll = NodeSort.sort(
         vault.sessions.filter { it.deleted != true },
         sortMode,
+        NodeSort.decodeOrder(vault.secrets[NodeSort.SECRET_KEY]),
+        sortDesc,
+    )
+    // ручной порядок «Выше/Ниже» — всегда по ручному списку (не по текущей сортировке)
+    val manualAll = if (sortMode == NodeSortMode.manual) sortedAll else NodeSort.sort(
+        vault.sessions.filter { it.deleted != true },
+        NodeSortMode.manual,
         NodeSort.decodeOrder(vault.secrets[NodeSort.SECRET_KEY]),
     )
     val visible = sortedAll.filter {
@@ -365,7 +382,7 @@ fun HostsScreen(
 
     /** Ручной порядок: сдвинуть ноду (delta ±1) или в край (Int.MIN_VALUE / Int.MAX_VALUE). */
     fun moveNode(id: String, delta: Int) {
-        val ids = sortedAll.map { it.id }.toMutableList()
+        val ids = manualAll.map { it.id }.toMutableList()
         val from = ids.indexOfFirst { it.equals(id, ignoreCase = true) }
         if (from < 0) return
         val to = when (delta) {
@@ -385,7 +402,7 @@ fun HostsScreen(
         val id = scrollTo ?: return@LaunchedEffect
         val i = visible.indexOfFirst { it.id.equals(id, ignoreCase = true) }
         if (i >= 0) {
-            listState.animateScrollToItem(i + if (query.isBlank()) 1 else 0) // +1 — плитки сверху
+            listState.animateScrollToItem(i + if (query.isBlank()) 2 else 1) // сверху плитки и кнопки сортировки
             scrollTo = null
         }
     }
@@ -416,33 +433,6 @@ fun HostsScreen(
                             if (searchOn) Icons.Default.Close else Icons.Default.Search,
                             contentDescription = "Поиск",
                         )
-                    }
-                    Box {
-                        IconButton(onClick = { sortMenu = true }) {
-                            Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "Сортировка")
-                        }
-                        DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
-                            NodeSortMode.entries.forEach { m ->
-                                DropdownMenuItem(
-                                    text = { Text(m.title) },
-                                    leadingIcon = {
-                                        if (m == sortMode) Icon(Icons.Default.Check, contentDescription = null)
-                                    },
-                                    onClick = {
-                                        sortMenu = false
-                                        sortMode = m
-                                        NodeSort.saveMode(context, m)
-                                    },
-                                )
-                            }
-                            HorizontalDivider()
-                            Text(
-                                "Вручную — долгое нажатие на ноду → Выше / Ниже.\nЭтот порядок общий для телефона, мака и винды.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                            )
-                        }
                     }
                     var overflow by remember { mutableStateOf(false) }
                     Box {
@@ -549,6 +539,14 @@ fun HostsScreen(
                 // плитки как в сайдбаре мака / шапке винды: 3x-ui · QDash · Синк
                 if (query.isBlank()) item(key = "__tiles") {
                     HomeTiles(onXui = onXui, onQDash = onQDash, onSync = { syncSheet = true })
+                }
+                // сортировка — кнопки-заголовки как в таблице: нажал — отсортировано, ещё раз — в обратную сторону
+                item(key = "__sort") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        NodeSortMode.entries.forEach { m ->
+                            SortChip(m, active = m == sortMode, desc = sortDesc) { tapSort(m) }
+                        }
+                    }
                 }
                 items(visible, key = { it.id }) { s ->
                     HostCard(
@@ -743,6 +741,27 @@ private val avatarPalette = listOf(
     Color(0xFF3F7CAC), Color(0xFF5C946E), Color(0xFF9A6FB0),
     Color(0xFFB86B4B), Color(0xFF4B8A8A), Color(0xFF8A6D3B),
 )
+
+/** Тонкая кнопка-заголовок сортировки нод: активная подсвечена, со стрелкой направления. */
+@Composable
+private fun SortChip(m: NodeSortMode, active: Boolean, desc: Boolean, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (active) cs.secondaryContainer else Color.Transparent)
+            .border(1.dp, if (active) cs.primary else cs.outlineVariant, RoundedCornerShape(6.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+    ) {
+        Text(
+            m.short + if (active && m != NodeSortMode.manual) (if (desc) " ↓" else " ↑") else "",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (active) cs.onSecondaryContainer else cs.onSurfaceVariant,
+        )
+    }
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
