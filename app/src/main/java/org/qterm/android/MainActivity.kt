@@ -367,12 +367,6 @@ fun HostsScreen(
         NodeSort.decodeOrder(vault.secrets[NodeSort.SECRET_KEY]),
         sortDesc,
     )
-    // ручной порядок «Выше/Ниже» — всегда по ручному списку (не по текущей сортировке)
-    val manualAll = if (sortMode == NodeSortMode.manual) sortedAll else NodeSort.sort(
-        vault.sessions.filter { it.deleted != true },
-        NodeSortMode.manual,
-        NodeSort.decodeOrder(vault.secrets[NodeSort.SECRET_KEY]),
-    )
     val visible = sortedAll.filter {
         query.isBlank() ||
             it.name.contains(query, true) ||
@@ -380,9 +374,13 @@ fun HostsScreen(
             it.username.contains(query, true)
     }
 
-    /** Ручной порядок: сдвинуть ноду (delta ±1) или в край (Int.MIN_VALUE / Int.MAX_VALUE). */
+    /**
+     * Ручной порядок: сдвинуть ноду (delta ±1) или в край (Int.MIN_VALUE / Int.MAX_VALUE). Основа — то, что
+     * сейчас на экране: в режиме IP/Дата/Подпись первый же сдвиг делает текущую сортировку ручным порядком
+     * и включает «Вручную».
+     */
     fun moveNode(id: String, delta: Int) {
-        val ids = manualAll.map { it.id }.toMutableList()
+        val ids = sortedAll.map { it.id }.toMutableList()
         val from = ids.indexOfFirst { it.equals(id, ignoreCase = true) }
         if (from < 0) return
         val to = when (delta) {
@@ -393,6 +391,10 @@ fun HostsScreen(
         if (to == from) return
         ids.add(to, ids.removeAt(from))
         VaultRepo.saveNodeOrder(ids)
+        if (sortMode != NodeSortMode.manual) {
+            sortMode = NodeSortMode.manual
+            NodeSort.saveMode(context, sortMode)
+        }
     }
 
     // новая нода — список докручивается к ней (где бы она ни встала по сортировке)
@@ -578,11 +580,12 @@ fun HostsScreen(
                 if (TermRegistry.isOpen(s.id)) {
                     SheetAction("Отключить") { menuFor = null; TermRegistry.close(s.id) }
                 }
-                if (sortMode == NodeSortMode.manual) {
+                run {
                     // ручной порядок: шторка не закрывается — можно жать несколько раз
                     val at = sortedAll.indexOfFirst { it.id.equals(s.id, ignoreCase = true) }
                     Text(
-                        "Порядок: ${at + 1} из ${sortedAll.size}",
+                        if (sortMode == NodeSortMode.manual) "Порядок: ${at + 1} из ${sortedAll.size}"
+                        else "Порядок: ${at + 1} из ${sortedAll.size} — сдвиг сделает текущую сортировку ручной",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),

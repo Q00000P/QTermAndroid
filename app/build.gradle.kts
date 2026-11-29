@@ -56,8 +56,8 @@ android {
         applicationId = "org.qterm.android"
         minSdk = 26
         targetSdk = 36
-        versionCode = 32501
-        versionName = "3.25.1"
+        versionCode = 32502
+        versionName = "3.25.2"
 
         buildConfigField("String", "UPDATE_TOKEN", "\"$updateToken\"")
     }
