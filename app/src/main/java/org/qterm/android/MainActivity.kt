@@ -389,8 +389,9 @@ fun HostsScreen(
             else -> (from + delta).coerceIn(0, ids.lastIndex)
         }
         if (to == from) return
+        val prev = ids.toList()
         ids.add(to, ids.removeAt(from))
-        VaultRepo.saveNodeOrder(ids)
+        VaultRepo.saveNodeOrder(ids, "меню", prev)
         if (sortMode != NodeSortMode.manual) {
             sortMode = NodeSortMode.manual
             NodeSort.saveMode(context, sortMode)

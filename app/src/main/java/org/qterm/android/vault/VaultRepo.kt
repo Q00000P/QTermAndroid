@@ -368,8 +368,8 @@ object VaultRepo {
     fun nodeOrder(): List<String> = NodeSort.decodeOrder(data?.secrets?.get(NodeSort.SECRET_KEY))
 
     /** Сохранить ручной порядок нод (записи нод и их updatedAt не трогаем) — уедет синком. */
-    fun saveNodeOrder(ids: List<String>) = mutate { v ->
-        v.secrets[NodeSort.SECRET_KEY] = NodeSort.encodeOrder(ids, nowIso())
+    fun saveNodeOrder(ids: List<String>, how: String = "меню", prev: List<String> = emptyList()) = mutate { v ->
+        v.secrets[NodeSort.SECRET_KEY] = NodeSort.encodeOrder(ids, nowIso(), how, prev)
     }
 
     fun sessionsUsingKey(id: String): List<Session> =

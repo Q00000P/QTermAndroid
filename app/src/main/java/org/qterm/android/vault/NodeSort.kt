@@ -53,8 +53,13 @@ object NodeSort {
         }.getOrDefault(emptyList())
     }
 
-    fun encodeOrder(ids: List<String>, now: String): String =
-        JSONObject().put("ids", JSONArray(ids.map { it.uppercase() })).put("updatedAt", now).toString()
+    /** by — устройство, how — чем (меню / отмена), prev — порядок до изменения (для «Отменить» на любом устройстве). */
+    fun encodeOrder(ids: List<String>, now: String, how: String = "", prev: List<String> = emptyList()): String {
+        val o = JSONObject().put("ids", JSONArray(ids.map { it.uppercase() })).put("updatedAt", now)
+            .put("by", "андроид ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim()).put("how", how)
+        if (prev.isNotEmpty()) o.put("prev", JSONArray(prev.map { it.uppercase() }))
+        return o.toString()
+    }
 
     // ---------------------------------------------------------------- ключи сравнения
 
