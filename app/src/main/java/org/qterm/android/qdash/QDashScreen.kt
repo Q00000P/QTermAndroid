@@ -401,6 +401,8 @@ private fun DeviceTab(m: QDashModel) {
             }
         }
 
+        QDashSOSCard(m)
+
         Card(shape = RoundedCornerShape(12.dp)) {
             Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Шифрование и ключи", fontWeight = FontWeight.Bold)

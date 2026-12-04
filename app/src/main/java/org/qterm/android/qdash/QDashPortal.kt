@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.runBlocking
+import org.qterm.android.xui.J
 import org.qterm.android.xui.XuiCenter
 import org.qterm.android.xui.XuiDialogHost
 import java.io.ByteArrayInputStream
@@ -183,6 +184,12 @@ class QDashPortalBridge(private val hubId: String, private val hubName: String) 
         return try {
             val rep = runBlocking { client.raw(method, uri, body) }
             onLog?.invoke("$method $short → ${rep.status} · ${rep.body.size} Б")
+            // выпуск аварийного ключа: ответ с ключом — предложить сохранить в вейлт (страница получает ответ как есть)
+            if (method == "POST" && uri.substringBefore('?') == "/api/sig/sos" && rep.status == 200) {
+                (J.parse(rep.body) as? kotlinx.serialization.json.JsonObject)?.let { j ->
+                    if (J.str(j, "key").startsWith(SosKey.PREFIX) || J.obj(j, "vault") != null) QDashSOSOffer.offer(j, QDashStore.hub(hubId))
+                }
+            }
             if (uri.startsWith("/api/ui/") && rep.status == 404) {
                 return page("Портал в QTerm появится после обновления хаба",
                     "Хаб «$hubName» отвечает 404 на страницы для устройств — он старше 3.84. Обнови хаб; пока — разделы «Обзор», «Серверы», «Задачи», «Устройство».")
@@ -277,6 +284,7 @@ fun QDashPortalScreen(onBack: () -> Unit, covered: Boolean = false) {
                 }
             }
         }
+        QDashSOSOfferDialog(onLog = { lastLog = it })
         Box(Modifier.weight(1f)) {
             when {
                 !gate -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
